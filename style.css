@@ -1,0 +1,22 @@
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #222;
+  color: white;
+  text-align: center;
+}
+
+#menu, #gameOver {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#gameCanvas {
+  display: none;
+  background: #87ceeb; /* لون سماوي خلف الصورة */
+  width: 400px;
+  height: 600px;
+  border: 2px solid black;
+}

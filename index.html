@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Cube Running</title>
+<style>
+  :root{
+    --w:400px; --h:700px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:#0b1220; min-height:100vh;
+    display:flex; align-items:center; justify-content:center; font-family:system-ui,Arial;
+    color:#fff;
+  }
+  .wrap{
+    position:relative; width:var(--w); height:var(--h);
+    border-radius:16px; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 0 0 2px #0d1b2a;
+    background:#09131f;
+  }
+  canvas{ display:block; width:100%; height:100%; }
+  .hud{
+    position:absolute; inset:0; pointer-events:none;
+  }
+  .score{
+    position:absolute; top:10px; left:14px; padding:6px 10px; border-radius:12px;
+    background:rgba(0,0,0,.35); backdrop-filter:blur(6px); font-weight:700; font-size:14px;
+  }
+  .best{ left:auto; right:14px }
+  .center-overlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  }
+  .panel{
+    pointer-events:auto;
+    width:min(88%,360px); text-align:center; padding:22px 20px; border-radius:18px;
+    background:rgba(3,8,20,.8); box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px #1b2a41;
+  }
+  .title{font-weight:800; font-size:28px; margin:0 0 6px}
+  .sub{opacity:.8; margin:0 0 14px; font-size:14px}
+  .row{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
+  button{
+    appearance:none; border:0; padding:10px 16px; border-radius:12px; font-weight:700; font-size:15px;
+    background:#2dd4bf; color:#072b2a; cursor:pointer; transition:transform .06s ease, filter .2s;
+  }
+  button:hover{ filter:brightness(1.03) }
+  button:active{ transform:translateY(1px) }
+  .ghost{ background:#94a3b8; color:#0b1220 }
+  .hidden{ display:none !important }
+  /* touch hint */
+  .thumbs{
+    position:absolute; bottom:10px; left:0; right:0; display:flex; justify-content:space-between; pointer-events:none;
+    padding:0 8px; opacity:.4; font-size:12px;
+  }
+  .badge{
+    background:rgba(0,0,0,.35); padding:6px 10px; border-radius:10px
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="game" width="400" height="700" aria-label="Cube Running"></canvas>
+
+    <div class="hud">
+      <div class="score" id="score">النتيجة: 0</div>
+      <div class="score best" id="best">أفضل رقم: 0</div>
+      <div class="thumbs"><div class="badge">⟵ يسار</div><div class="badge">يمين ⟶</div></div>
+    </div>
+
+    <!-- شاشة البداية -->
+    <div id="startScreen" class="center-overlay">
+      <div class="panel">
+        <h1 class="title">🏙 كيوب رانينج</h1>
+        <p class="sub">تحرّك يمينًا ويسارًا وتجنب اللافا الهابطة!</p>
+        <div class="row">
+          <button id="startBtn">ابدأ اللعبة</button>
+          <button id="howBtn" class="ghost">طريقة اللعب</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- شاشة الخسارة -->
+    <div id="overScreen" class="center-overlay hidden">
+      <div class="panel">
+        <h2 class="title">💀 Game Over</h2>
+        <p id="finalScore" class="sub">Score: 0</p>
+        <div class="row">
+          <button id="retryBtn">إعادة</button>
+          <button id="menuBtn" class="ghost">القائمة</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ====== أصول الصور (Base64) — مدموجة بالكامل ====== */
+const IMG = {
+  // خلفية مدينة (SVG كرتوني قابل للتكرار عموديًا مع طبقات)
+  city: 'data:image/svg+xml;base64,' + btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="400" height="350" viewBox="0 0 400 350">
+      <defs>
+        <linearGradient id="gsky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5bbcff"/>
+          <stop offset="100%" stop-color="#cbe8ff"/>
+        </linearGradient>
+        <linearGradient id="gfar" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3a5a88"/>
+          <stop offset="100%" stop-color="#2b3f62"/>
+        </linearGradient>
+        <linearGradient id="gnear" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1c2942"/>
+          <stop offset="100%" stop-color="#152136"/>
+        </linearGradient>
+      </defs>
+      <!-- Sky -->
+      <rect width="400" height="350" fill="url(#gsky)"/>
+      <!-- far buildings -->
+      <g opacity="0.35" fill="url(#gfar)">
+        <rect x="0" y="180" width="50" height="170" rx="3"/>
+        <rect x="60" y="150" width="70" height="200" rx="3"/>
+        <rect x="140" y="190" width="45" height="160" rx="3"/>
+        <rect x="195" y="160" width="80" height="190" rx="3"/>
+        <rect x="285" y="200" width="40" height="150" rx="3"/>
+        <rect x="335" y="170" width="60" height="180" rx="3"/>
+      </g>
+      <!-- near buildings -->
+      <g opacity="0.7" fill="url(#gnear)">
+        <rect x="10" y="210" width="70" height="140" rx="4"/>
+        <rect x="95" y="230" width="60" height="120" rx="4"/>
+        <rect x="165" y="200" width="75" height="150" rx="4"/>
+        <rect x="250" y="240" width="55" height="110" rx="4"/>
+        <rect x="315" y="220" width="70" height="130" rx="4"/>
+      </g>
+      <!-- road -->
+      <rect y="330" width="400" height="20" fill="#0f172a"/>
+    </svg>
+  `),
+
+  // لاعب: مربع أصفر بعيون كرتونية (SVG)
+  player: 'data:image/svg+xml;base64,' + btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">
+      <rect x="2" y="2" width="60" height="60" rx="10" fill="#ffd74a" stroke="#1f2937" stroke-width="4"/>
+      <circle cx="24" cy="28" r="6" fill="#1f2937"/>
+      <circle cx="40" cy="28" r="6" fill="#1f2937"/>
+      <circle cx="22" cy="26" r="2" fill="#fff"/>
+      <circle cx="38" cy="26" r="2" fill="#fff"/>
+      <rect x="22" y="42" width="20" height="4" rx="2" fill="#1f2937"/>
+    </svg>
+  `),
+
+  // لافا: نقش متكرر أحمر/برتقالي (SVG)
+  lava: 'data:image/svg+xml;base64,' + btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ff7a18"/><stop offset="100%" stop-color="#e52e2e"/>
+        </linearGradient>
+      </defs>
+      <rect width="64" height="32" fill="url(#lg)"/>
+      <path d="M0,24 C8,20 16,28 24,24 C32,20 40,28 48,24 C56,20 64,28 64,28 L64,32 L0,32 Z"
+            fill="#8b0000" opacity="0.6"/>
+      <circle cx="10" cy="10" r="2" fill="#fff" opacity="0.25"/>
+      <circle cx="28" cy="6" r="1.8" fill="#fff" opacity="0.25"/>
+      <circle cx="50" cy="12" r="1.6" fill="#fff" opacity="0.22"/>
+    </svg>
+  `)
+};
+
+/* ====== إعداد الكانفاس ====== */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+/* ====== تحميل الصور وإنشاء الأنماط ====== */
+const cityImg = new Image(); cityImg.src = IMG.city;
+const playerImg = new Image(); playerImg.src = IMG.player;
+const lavaImg = new Image(); lavaImg.src = IMG.lava;
+
+let lavaPattern = null, cityPattern = null;
+lavaImg.onload = ()=> { lavaPattern = ctx.createPattern(lavaImg, 'repeat'); }
+cityImg.onload = ()=> { cityPattern = ctx.createPattern(cityImg, 'repeat-y'); }
+
+/* ====== حالة اللعبة ====== */
+const state = {
+  running:false,
+  bgOffset:0,
+  speed: 3.2,               // سرعة سقوط العقبات
+  spawnEvery: 900,          // كل كم ملي ثانية نولد صف جديد
+  lastSpawn: 0,
+  score: 0,
+  best: Number(localStorage.getItem('cube_best')||0),
+
+  player: {
+    w: 46, h: 46,
+    x: (W-46)/2,
+    y: H-66,    // ثابت تحت
+    vx: 0,
+    moveSpeed: 6.0
+  },
+
+  rows: [] // كل صف: { y, gapX, gapW, h }
+};
+
+/* ====== عناصر الواجهة ====== */
+const $score = document.getElementById('score');
+const $best  = document.getElementById('best');
+const $start = document.getElementById('startScreen');
+const $over  = document.getElementById('overScreen');
+const $final = document.getElementById('finalScore');
+document.getElementById('startBtn').onclick = startGame;
+document.getElementById('howBtn').onclick = ()=> alert('التحكم: الأسهم (يسار/يمين) أو A/D. تجنب صفوف اللافا الهابطة وادخل من الفتحة!');
+document.getElementById('retryBtn').onclick = ()=> startGame();
+document.getElementById('menuBtn').onclick = ()=> { $over.classList.add('hidden'); $start.classList.remove('hidden'); };
+
+/* ====== إدخال (كيبورد + لمس) ====== */
+const keys = {};
+addEventListener('keydown', e => { keys[e.key] = true; });
+addEventListener('keyup',   e => { keys[e.key] = false; });
+
+// لمس: النصف الأيسر = يسار، الأيمن = يمين
+canvas.addEventListener('pointerdown', e => handlePointer(e, true));
+canvas.addEventListener('pointermove', e => handlePointer(e, true));
+addEventListener('pointerup',   () => { keys['LEFT']=false; keys['RIGHT']=false; });
+
+function handlePointer(e, active){
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  if(!active){ keys['LEFT']=keys['RIGHT']=false; return; }
+  if (x < rect.width/2) { keys['LEFT'] = true; keys['RIGHT'] = false; }
+  else { keys['RIGHT'] = true; keys['LEFT'] = false; }
+}
+
+/* ====== بدء/إعادة تشغيل ====== */
+function startGame(){
+  $start.classList.add('hidden'); $over.classList.add('hidden');
+  state.running = true;
+  state.rows.length = 0;
+  state.bgOffset = 0;
+  state.speed = 3.2;
+  state.spawnEvery = 900;
+  state.lastSpawn = 0;
+  state.score = 0;
+  state.player.x = (W-state.player.w)/2;
+  $score.textContent = 'النتيجة: 0';
+  $best.textContent  = 'أفضل رقم: ' + state.best;
+  lastFrame = performance.now();
+  requestAnimationFrame(loop);
+}
+
+/* ====== توليد صف لافا به فتحة ====== */
+function spawnRow(){
+  const minGap = 90, maxGap = 140;
+  const gapW = rand(minGap, maxGap);
+  const gapX = rand(10, W - 10 - gapW);
+  const h = rand(22, 30); // سمك الصف
+  state.rows.push({ y:-h, gapX, gapW, h });
+}
+
+/* ====== الحلقة الرئيسية ====== */
+let lastFrame = 0;
+function loop(now){
+  if(!state.running) return;
+  const dt = Math.min(32, now - lastFrame); // ms
+  lastFrame = now;
+
+  update(dt);
+  draw();
+
+  requestAnimationFrame(loop);
+}
+
+function update(dt){
+  // تحريك الخلفية لأسفل ببطء (إحساس عمق)
+  state.bgOffset += (state.speed*0.35);
+  if (state.bgOffset > 350) state.bgOffset -= 350;
+
+  // إدخال اللاعب
+  const p = state.player;
+  p.vx = 0;
+  if (keys['ArrowLeft'] || keys['a'] || keys['A'] || keys['LEFT'])  p.vx = -p.moveSpeed;
+  if (keys['ArrowRight']|| keys['d'] || keys['D'] || keys['RIGHT']) p.vx =  p.moveSpeed;
+  p.x += p.vx;
+  if (p.x < 8) p.x = 8;
+  if (p.x > W - p.w - 8) p.x = W - p.w - 8;
+
+  // توليد صفوف جديدة
+  state.lastSpawn += dt;
+  if (state.lastSpawn >= state.spawnEvery){
+    state.lastSpawn = 0;
+    spawnRow();
+    // كل ما نطوّل، نزود السرعة ونقلل زمن السبون شوية
+    state.speed = Math.min(state.speed + 0.05, 7.5);
+    state.spawnEvery = Math.max(520, state.spawnEvery - 6);
+  }
+
+  // تحريك الصفوف لأسفل + تصادم
+  for (let i=state.rows.length-1; i>=0; i--){
+    const r = state.rows[i];
+    r.y += state.speed;
+    // تصادم: الصف يغطي كل العرض ما عدا الفتحة
+    const top = r.y, bottom = r.y + r.h;
+    const px1 = state.player.x, px2 = state.player.x + state.player.w;
+    const py1 = state.player.y, py2 = state.player.y + state.player.h;
+
+    // لو اللاعب داخل نطاق ارتفاع الصف
+    if (py2 > top && py1 < bottom){
+      // هل اللاعب داخل منطقة اللافا (أي ليس داخل الفتحة)؟
+      const insideLeft  = px2 > 0 && px1 < r.gapX;
+      const insideRight = px1 < W && px2 > (r.gapX + r.gapW);
+      if (insideLeft || insideRight){
+        return gameOver();
+      }
+    }
+
+    // إزالة الصف إن خرج أسفل الشاشة وزيادة النتيجة
+    if (r.y > H){
+      state.rows.splice(i,1);
+      state.score += 1;
+      $score.textContent = 'النتيجة: ' + state.score;
+      if (state.score > state.best){
+        state.best = state.score;
+        localStorage.setItem('cube_best', state.best);
+        $best.textContent = 'أفضل رقم: ' + state.best;
+      }
+    }
+  }
+}
+
+function draw(){
+  // خلفية المدينة (نمط متكرر رأسيًا)
+  if (cityPattern){
+    ctx.save();
+    ctx.translate(0, - (state.bgOffset % 350));
+    ctx.fillStyle = cityPattern;
+    ctx.fillRect(0, 0, W, H + 350);
+    ctx.restore();
+  } else {
+    // لون بديل لو لسه محمّلتش
+    const grd = ctx.createLinearGradient(0,0,0,H);
+    grd.addColorStop(0,'#5bbcff'); grd.addColorStop(1,'#cbe8ff');
+    ctx.fillStyle = grd; ctx.fillRect(0,0,W,H);
+  }
+
+  // طريق سفلي بسيط
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, H-28, W, 28);
+
+  // صفوف اللافا
+  for (const r of state.rows){
+    // يسار الفتحة
+    if (lavaPattern){
+      ctx.fillStyle = lavaPattern;
+      ctx.fillRect(0, r.y, r.gapX, r.h);
+      // يمين الفتحة
+      ctx.fillRect(r.gapX + r.gapW, r.y, W - (r.gapX + r.gapW), r.h);
+    } else {
+      ctx.fillStyle = '#e52e2e';
+      ctx.fillRect(0, r.y, r.gapX, r.h);
+      ctx.fillRect(r.gapX + r.gapW, r.y, W - (r.gapX + r.gapW), r.h);
+    }
+  }
+
+  // اللاعب
+  if (playerImg.complete){
+    ctx.drawImage(playerImg, state.player.x, state.player.y, state.player.w, state.player.h);
+  } else {
+    ctx.fillStyle = '#ffd74a';
+    ctx.fillRect(state.player.x, state.player.y, state.player.w, state.player.h);
+  }
+}
+
+function gameOver(){
+  state.running = false;
+  $final.textContent = `Score: ${state.score}  •  Best: ${state.best}`;
+  document.getElementById('overScreen').classList.remove('hidden');
+}
+
+/* ====== أدوات ====== */
+function rand(min, max){ return Math.floor(Math.random()*(max-min+1))+min; }
+</script>
+</body>
+</html>
